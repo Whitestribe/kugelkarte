@@ -14,6 +14,8 @@
   #zoom button { width: 46px; height: 46px; font-size: 26px; line-height: 1; }
   button.an { background: linear-gradient(#f6d98a, #c9962a); color: #1d1404; border-color: #fff3cd; font-weight: 600; }
   #titel { position: absolute; left: 10px; top: 6px; pointer-events: none; } #titel b { font-size: 22px; letter-spacing: 1px; display: block; color: #ffe9ad; } #titel span { color: #b7c2d9; white-space: pre; font-size: 13px; line-height: 1.35; }
+  #modus { position: absolute; right: 8px; top: 8px; display: flex; gap: 6px; } #modus button { width: 78px; height: 34px; font-size: 13px; letter-spacing: 1px; }
+  #info button { margin-top: 6px; height: 34px; padding: 0 14px; }
   #rechts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 8px 0; }
   .reihe { display: flex; gap: 6px; } .reihe button { flex: 1; height: 38px; letter-spacing: 1px; }
   #koerper { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; } #koerper button { height: 34px; font-size: 13px; } #koerper .p { font-weight: 600; color: #ffe9ad; } #koerper button.an { color: #1d1404; }
@@ -25,8 +27,8 @@
 </style></head><body>
 <div id="alles">
   <div id="kugel"><canvas id="gl"></canvas><canvas id="oben"></canvas><div id="titel"><b></b><span></span></div>
-    <div id="zoom"><button data-z="1.5">+</button><button data-z="0.6667">−</button><button data-z="0" title="Zu mir" style="font-size:20px">◎</button></div></div>
+    <div id="zoom"><button data-z="1.5">+</button><button data-z="0.6667">−</button><button data-z="0" title="Zu mir" style="font-size:20px">◎</button></div><div id="modus"></div></div>
   <div id="rechts"><div class="reihe" id="system"></div><div id="koerper"></div><div id="liste"></div><div id="info"></div><div id="hinweis">Inoffizielles Fanprojekt von Velaris Dominion, nicht mit Cloud Imperium verbunden.</div></div>
 </div>
-<script src="daten.js"></script><script src="karte.js"></script>
+<script src="daten.js?v=2"></script><script src="karte.js?v=2"></script>
 </body></html>

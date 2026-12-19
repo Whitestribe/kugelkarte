@@ -1,6 +1,6 @@
 # Velaris Kugelkarte
 
-Drehbare Karte der Planeten und Monde in Star Citizen mit Landezonen und Außenposten, gedacht zum Einblenden in GameGlass.
+Drehbare Karte der Planeten und Monde in Star Citizen mit Landezonen und Außenposten und eine Sternenkarte für Stanton, Pyro und Nyx, gedacht zum Einblenden in GameGlass.
 
 Adresse im Baustein „WebEmbed“:
 

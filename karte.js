@@ -75,6 +75,7 @@ function linie(punkte) { c.beginPath(); let an = false; for (const v of punkte) 
 const kv = (b, l) => [Math.cos(b * RAD) * Math.cos(l * RAD), Math.cos(b * RAD) * Math.sin(l * RAD), Math.sin(b * RAD)]
 function zeichnen() {
   if (!B) return
+  if (modus === 'system') return systemZeichnen()
   if (gl) {
     const f = F[K.id] || ['#33405a', '#5f7192', '#9fb0cc', 0]
     gl.viewport(0, 0, $('#gl').width, $('#gl').height); gl.uniform2f(U.g, $('#gl').width, $('#gl').height); gl.uniform1f(U.r, radius() * dpr); gl.uniform1f(U.lo, lon); gl.uniform1f(U.la, lat)
@@ -108,16 +109,17 @@ const finger = new Map(); let weg = 0, abstand = 0
 const ku = $('#kugel'), grenz = z => Math.max(.85, Math.min(14, z))
 ku.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; ku.setPointerCapture(e.pointerId); finger.set(e.pointerId, [e.clientX, e.clientY]); if (finger.size === 1) weg = 0; else { weg = 99; abstand = spanne() } })
 ku.addEventListener('pointermove', e => {
+  if (modus === 'system') return systemZiehen(e)
   const a = finger.get(e.pointerId); if (!a) return; const dx = (e.clientX - a[0]) / finger.size, dy = (e.clientY - a[1]) / finger.size; finger.set(e.pointerId, [e.clientX, e.clientY]); weg += Math.abs(dx) + Math.abs(dy)
   lon -= dx / radius() / Math.max(.35, Math.cos(lat)); lat = Math.max(-1.5, Math.min(1.5, lat + dy / radius()))
   if (finger.size === 2) { const n = spanne(); if (abstand) zoom = grenz(zoom * n / abstand); abstand = n }
   malen() })
 const ab = e => { if (!finger.delete(e.pointerId)) return; abstand = 0; if (e.type === 'pointerup' && !finger.size && weg < 8) tippen(e) }
 ku.addEventListener('pointerup', ab); ku.addEventListener('pointercancel', ab)
-ku.addEventListener('wheel', e => { e.preventDefault(); zoom = grenz(zoom * Math.exp(-e.deltaY * .0015)); malen() }, { passive: false })
+ku.addEventListener('wheel', e => { e.preventDefault(); if (modus === 'system') { const r = cv.getBoundingClientRect(); return systemZoom(Math.exp(-e.deltaY * .0015), e.clientX - r.left, e.clientY - r.top) } zoom = grenz(zoom * Math.exp(-e.deltaY * .0015)); malen() }, { passive: false })
 function spanne() { const [a, b] = [...finger.values()]; return b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0 }
-function tippen(e) { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const n = sichtbar.map(s => [Math.hypot(s.x - x, s.y - y), s.o]).sort((a, b) => a[0] - b[0])[0]; waehlen(n && n[0] < 26 ? n[1] : null) }
-document.querySelectorAll('#zoom button').forEach(b => b.onclick = () => { const z = +b.dataset.z; if (z) zoom = grenz(zoom * z); else { if (hier && K !== hier) koerper(hier); zoom = 1; if (hierOrt) { waehlen(hierOrt); drehen(hierOrt) } } malen() })
+function tippen(e) { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; if (modus === 'system') return systemTippen(x, y); const n = sichtbar.map(s => [Math.hypot(s.x - x, s.y - y), s.o]).sort((a, b) => a[0] - b[0])[0]; waehlen(n && n[0] < 26 ? n[1] : null) }
+document.querySelectorAll('#zoom button').forEach(b => b.onclick = () => { const z = +b.dataset.z; if (modus === 'system') return z ? systemZoom(z, B / 2, B / 2) : systemZuMir(); if (z) zoom = grenz(zoom * z); else { if (hier && K !== hier) koerper(hier); zoom = 1; if (hierOrt) { waehlen(hierOrt); drehen(hierOrt) } } malen() })
 function drehen(o) { const l0 = lon, b0 = lat, dl = mod((o.l * RAD - lon) / RAD) * RAD, db = Math.max(-1.3, Math.min(1.3, o.b * RAD)) - lat, t0 = performance.now(); (function schritt(t) { const f = Math.min(1, (t - t0) / 450), g = f * f * (3 - 2 * f); lon = l0 + dl * g; lat = b0 + db * g; malen(); if (f < 1) requestAnimationFrame(schritt) })(t0) }
 
 /* ── right side ── */
@@ -125,8 +127,10 @@ const SYS = { stanton: 'STANTON', pyro: 'PYRO', nyx: 'NYX' }
 function koerper(k) { K = k; if (wahl && !k.orte.includes(wahl)) wahl = null; zoom = 1; const s = wahl || k.orte.find(o => rang(o) === 0); if (s) { lon = s.l * RAD; lat = Math.max(-1, Math.min(1, s.b * RAD)) } rechts() }
 function knoepfe(ziel, liste) { ziel.replaceChildren(...liste.map(([text, an, f, k]) => { const b = document.createElement('button'); b.textContent = text; b.className = (an ? 'an ' : '') + (k || ''); b.onclick = f; return b })) }
 function rechts() {
-  knoepfe($('#system'), Object.entries(SYS).map(([s, n]) => [n, K.system === s, () => koerper(hier?.system === s ? hier : alle.find(k => k.system === s))]))
-  knoepfe($('#koerper'), alle.filter(k => k.system === K.system).map(k => [k.name, k === K, () => koerper(k), k.art === 'planet' ? 'p' : '']))
+  knoepfe($('#system'), Object.entries(SYS).map(([s, n]) => [n, K.system === s, () => { koerper(hier?.system === s ? hier : alle.find(k => k.system === s)); if (modus === 'system') systemAnsicht() }]))
+  knoepfe($('#koerper'), alle.filter(k => k.system === K.system).map(k => [k.name, k === K && modus === 'kugel', () => { if (modus === 'system') systemWaehlen(sysZiele().find(z => norm(z.name) === norm(k.name)), true); else koerper(k) }, k.art === 'planet' ? 'p' : '']))
+  knoepfe($('#modus'), [['PLANET', modus === 'kugel', () => wechseln('kugel')], ['SYSTEM', modus === 'system', () => wechseln('system')]])
+  if (modus === 'system') return systemRechts()
   $('#titel b').textContent = K.name; $('#titel span').textContent = `${K.art === 'planet' ? 'Planet' : 'Mond'}\nØ ${Math.round(K.radius * 2).toLocaleString('de-DE')} km\nTag ${K.drehung.toLocaleString('de-DE', { maximumFractionDigits: 1 })} h`
   $('#liste').replaceChildren(...(K.orte.length ? [...K.orte].sort((a, b) => Math.min(1, rang(a)) - Math.min(1, rang(b)) || a.name.localeCompare(b.name, 'de')).map(o => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = art(o.art)[1]; s.textContent = o.name; m.textContent = art(o.art)[0]; d.append(i, s, m); d.ort = o; d.onclick = () => { waehlen(o); drehen(o) }; return d }) : [Object.assign(document.createElement('div'), { textContent: 'Keine Orte in den Spieldaten' })]))
   waehlen(wahl)
@@ -143,7 +147,74 @@ function waehlen(o) {
   }
   malen()
 }
-function groesse() { B = ku.clientWidth; for (const x of [cv, $('#gl')]) x.width = x.height = Math.round(B * dpr); malen() }
-new ResizeObserver(groesse).observe(ku); koerper(K)
-addEventListener('hashchange', () => { const alt = hier; standort(); if (hier && hier !== alt) { wahl = hierOrt; koerper(hier) } else malen() })
+/* ── star map: the same area, 2D from above. Positions (km, star = 0) and rings come from the game data (system_orte, asteroiden_ringe). ── */
+const SART = { stern: ['Stern', '#ffd76a', 1], planet: ['Planet', '#ffe9ad', 0], mond: ['Mond', '#b7c2d9', 2], station: ['Station', '#63d69b', 1], sprungpunkt: ['Sprungpunkt', '#b8a5ff', 1], lagrange: ['Lagrange-Punkt', '#8fc4ff', 2], asteroiden: ['Asteroiden', '#e8a14d', 3] }
+let modus = 'kugel', sx = 0, sy = 0, sm = 1e-6, sysWahl = null, sysPunkte = [] // sx, sy = centre in km, sm = px per km
+const ZIELE = Object.fromEntries(Object.entries(DATEN.systeme).map(([s, d]) => [s, d.ziele.map(([name, art, x, y, gruppe]) => ({ name, art, x, y, gruppe }))]))
+const sysZiele = () => ZIELE[K.system] || [], mio = km => km >= 1e6 ? (km / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' Mio. km' : Math.round(km).toLocaleString('de-DE') + ' km'
+/* where the player is on this map: the body, or a station / Lagrange point the game names ("ARC-L1 Wide Forest Station") */
+function sysHier() {
+  const o = norm(new URLSearchParams(location.hash.slice(1)).get('ort')), z = sysZiele()
+  return (o && z.find(q => ['station', 'lagrange', 'asteroiden'].includes(q.art) && o.startsWith(norm(q.name)))) || (hier?.system === K.system && z.find(q => norm(q.name) === norm(hier.name))) || null
+}
+const sysPx = o => [B / 2 + (o.x - sx) * sm, B / 2 - (o.y - sy) * sm], sysGanz = () => B * .46 / Math.max(...sysZiele().map(o => Math.hypot(o.x, o.y)))
+const sysGrenze = m => Math.max(sysGanz() * .8, Math.min(6e-3, m))
+function wechseln(m) { modus = m; $('#gl').style.visibility = m === 'kugel' ? '' : 'hidden'; if (m === 'system') systemAnsicht(); else { const z = sysWahl && alle.find(k => norm(k.name) === norm(sysWahl.name)); if (z && z !== K) koerper(z); else rechts() } malen() }
+function systemAnsicht() { sx = sy = 0; sm = sysGanz(); sysWahl = null; rechts() }
+function systemZoom(f, x, y) { const n = sysGrenze(sm * f), kx = sx + (x - B / 2) / sm, ky = sy - (y - B / 2) / sm; sm = n; sx = kx - (x - B / 2) / n; sy = ky + (y - B / 2) / n; malen() }
+function systemZiehen(e) {
+  const a = finger.get(e.pointerId); if (!a) return; const dx = (e.clientX - a[0]) / finger.size, dy = (e.clientY - a[1]) / finger.size
+  finger.set(e.pointerId, [e.clientX, e.clientY]); weg += Math.abs(dx) + Math.abs(dy); sx -= dx / sm; sy += dy / sm
+  if (finger.size === 2) { const n = spanne(), r = cv.getBoundingClientRect(), [p, q] = [...finger.values()]; if (abstand) systemZoom(n / abstand, (p[0] + q[0]) / 2 - r.left, (p[1] + q[1]) / 2 - r.top); abstand = n }
+  malen()
+}
+function systemTippen(x, y) { const n = sysPunkte.map(p => [Math.hypot(p.x - x, p.y - y) - (3 - SART[p.o.art][2]) * 3, p.o]).sort((a, b) => a[0] - b[0])[0]; systemWaehlen(n && n[0] < 24 ? n[1] : null) }
+function systemFahren(x, y, m) { const a = [sx, sy, Math.log(sm)], z = [x, y, Math.log(sysGrenze(m))], t0 = performance.now(); (function schritt(t) { const f = Math.max(0, Math.min(1, (t - t0) / 500)), g = f * f * (3 - 2 * f); sx = a[0] + (z[0] - a[0]) * g; sy = a[1] + (z[1] - a[1]) * g; sm = Math.exp(a[2] + (z[2] - a[2]) * g); malen(); if (f < 1) requestAnimationFrame(schritt) })(t0) }
+function systemZuMir() { const h = sysHier(); if (h) { systemWaehlen(h); systemFahren(h.x, h.y, h.art === 'mond' || h.art === 'planet' ? 1.6e-3 : sysGanz() * 6) } else if (hier && hier.system !== K.system) { koerper(hier); systemAnsicht() } else systemFahren(0, 0, 0) }
+function systemZeichnen() {
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, B, B); const z = sysZiele(), [ox, oy] = sysPx({ x: 0, y: 0 }), du = sysHier()
+  let s = 7; c.fillStyle = '#9fb6dd'; for (let i = 0; i < 110; i++) { s = s * 16807 % 2147483647; const x = s % 1000 / 1000 * B; s = s * 16807 % 2147483647; c.globalAlpha = .12 + s % 5 / 14; c.fillRect(x, s % 997 / 997 * B, 1.3, 1.3) } c.globalAlpha = 1
+  for (const [n, i, a] of DATEN.systeme[K.system].ringe) { const r = (i + a) / 2 * sm; if (r > B * 14) continue; c.beginPath(); c.arc(ox, oy, r, 0, 7); c.strokeStyle = 'rgba(232,161,77,.28)'; c.lineWidth = Math.max(3, (a - i) * sm); c.stroke(); c.fillStyle = '#c98f4a'; c.font = '600 11px "Titillium Web", Bahnschrift, sans-serif'; c.textAlign = 'center'; c.fillText(n, ox, oy - r - 7); c.textAlign = 'left' }
+  for (const o of z) if (o.art === 'planet') { const r = Math.hypot(o.x, o.y) * sm; if (r < B * 14) { c.beginPath(); c.arc(ox, oy, r, 0, 7); c.strokeStyle = 'rgba(143,196,255,.22)'; c.lineWidth = 1; c.stroke() } }
+  if (du && sysWahl && du !== sysWahl) { const [x1, y1] = sysPx(du), [x2, y2] = sysPx(sysWahl); c.setLineDash([7, 6]); c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.strokeStyle = '#63d69b'; c.lineWidth = 2; c.stroke(); c.setLineDash([]) }
+  sysPunkte = []; const belegt = [], planeten = z.filter(o => o.art === 'planet')
+  const reihe = [...z].sort((a, b) => (b === sysWahl) - (a === sysWahl) || (b === du) - (a === du) || SART[a.art][2] - SART[b.art][2])
+  for (const o of reihe) {
+    const [x, y] = sysPx(o), wichtig = o === sysWahl || o === du, stufe = SART[o.art][2]; if (x < -20 || y < -20 || x > B + 20 || y > B + 20) continue
+    // a moon or a station at a planet appears as soon as it is clearly apart from it
+    if (!wichtig && o.art !== 'planet' && o.art !== 'stern' && planeten.some(p => { const d = Math.hypot(p.x - o.x, p.y - o.y); return d < 9e5 && d * sm < 16 })) continue
+    if (!wichtig && o.art === 'asteroiden' && sm < sysGanz() * 2.2) continue
+    sysPunkte.push({ o, x, y }); const f = o.art === 'planet' || o.art === 'mond' ? (F[alle.find(k => norm(k.name) === norm(o.name))?.id] || [0, SART[o.art][1]])[1] : SART[o.art][1], r = { stern: 11, planet: 8, mond: 5 }[o.art] || 4
+    c.beginPath(); if (o.art === 'sprungpunkt') { c.arc(x, y, 6, 0, 7); c.strokeStyle = f; c.lineWidth = 2.5; c.stroke() } else if (['stern', 'planet', 'mond'].includes(o.art)) {
+      const g = c.createRadialGradient(x - r * .4, y - r * .4, 1, x, y, r); g.addColorStop(0, '#fff'); g.addColorStop(.35, f); g.addColorStop(1, o.art === 'stern' ? '#e8952d' : '#0d1730'); if (o.art === 'stern') { c.shadowColor = '#ffb93a'; c.shadowBlur = 24 } c.arc(x, y, r, 0, 7); c.fillStyle = g; c.fill(); c.shadowBlur = 0; if (o.art !== 'stern') { c.strokeStyle = 'rgba(255,233,173,.6)'; c.lineWidth = 1; c.stroke() }
+    } else { c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); c.fillStyle = f; c.fill() }
+    if (o === sysWahl) { c.beginPath(); c.arc(x, y, 15, 0, 7); c.strokeStyle = '#ffe9ad'; c.lineWidth = 2; c.stroke() } if (o === du) { c.beginPath(); c.arc(x, y, 20, 0, 7); c.strokeStyle = '#63d69b'; c.lineWidth = 2.5; c.stroke() }
+    if (!wichtig && stufe > 1 && sm < sysGanz() * 1.6) continue // names of the small ones only after zooming in
+    const text = o === du ? 'DU · ' + o.name : o.name; c.font = `600 ${wichtig || o.art === 'planet' ? 14 : 11.5}px "Titillium Web", Bahnschrift, sans-serif`
+    const w = c.measureText(text).width, ab = wichtig ? 25 : r + 6, k = { x: x + ab + w > B - 4 ? x - ab - w : x + ab, y: y + 4.5, w }
+    if (!wichtig && belegt.some(q => k.x < q.x + q.w + 5 && k.x + k.w + 5 > q.x && Math.abs(k.y - q.y) < 15)) continue
+    belegt.push({ ...k, text, schrift: c.font, farbe: o === du ? '#9ff0c4' : o.art === 'planet' ? '#ffe9ad' : '#d8deeb' })
+  }
+  for (const k of belegt) { c.font = k.schrift; c.lineWidth = 3.5; c.strokeStyle = 'rgba(6,12,25,.9)'; c.strokeText(k.text, k.x, k.y); c.fillStyle = k.farbe; c.fillText(k.text, k.x, k.y) } // names last, so that nothing covers them
+}
+function systemRechts() {
+  $('#titel b').textContent = SYS[K.system]; $('#titel span').textContent = 'Sternenkarte\nvon oben'
+  $('#liste').replaceChildren(...[...sysZiele()].sort((a, b) => Object.keys(SART).indexOf(a.art) - Object.keys(SART).indexOf(b.art) || a.name.localeCompare(b.name, 'de', { numeric: true })).map(o => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = SART[o.art][1]; s.textContent = o.name; m.textContent = SART[o.art][0]; d.append(i, s, m); d.ort = o; d.onclick = () => systemWaehlen(o, true); return d }))
+  systemWaehlen(sysWahl)
+}
+function systemWaehlen(o, hin) {
+  sysWahl = o || null; const p = t => Object.assign(document.createElement('p'), { textContent: t }), b = t => Object.assign(document.createElement('b'), { textContent: t })
+  for (const d of $('#liste').children) { d.className = d.ort === sysWahl ? 'an' : ''; if (d.className) d.scrollIntoView({ block: 'nearest' }) }
+  if (!o) $('#info').replaceChildren(b('Ziel antippen'), p('Ein Finger schiebt, zwei Finger zoomen.'))
+  else {
+    const du = sysHier(), k = alle.find(q => norm(q.name) === norm(o.name)); $('#info').replaceChildren(b(o.name), p(`${SART[o.art][0]}${o.gruppe ? ' · ' + o.gruppe : ''}${o === du ? ' · hier bist du' : ''}`), p(du && o !== du ? `${mio(Math.hypot(o.x - du.x, o.y - du.y))} von dir (Luftlinie)` : o.art === 'stern' ? 'Mitte des Systems' : `${mio(Math.hypot(o.x, o.y))} vom Stern`))
+    if (k) { const t = document.createElement('button'); t.textContent = 'PLANET ANSEHEN'; if (k.art === 'mond') t.textContent = 'MOND ANSEHEN'; t.onclick = () => { koerper(k); wechseln('kugel') }; $('#info').append(t) }
+    if (hin) systemFahren(o.x, o.y, o.art === 'mond' ? 1.6e-3 : Math.max(sm, sysGanz() * 2.5))
+  }
+  malen()
+}
+function groesse() { const alt = B; B = ku.clientWidth; if (modus === 'system') sm = alt ? sm * B / alt : sysGanz() // keep the section when the size changes
+  for (const x of [cv, $('#gl')]) x.width = x.height = Math.round(B * dpr); malen() }
+new ResizeObserver(groesse).observe(ku); koerper(K); if (/ansicht=system/.test(location.hash)) wechseln('system') // only at the start, e.g. for a page that shows the star map
+addEventListener('hashchange', () => { const alt = hier; standort(); if (hier && hier !== alt) { wahl = hierOrt; koerper(hier) } else { if (modus === 'system') systemWaehlen(sysWahl); malen() } })
 document.fonts?.ready.then(malen); setInterval(() => { malen() }, 30000)
