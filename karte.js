@@ -1,0 +1,149 @@
+/* Globe with places for a tablet: WebGL draws the sphere, a second canvas the places. It redraws only when something changes.
+   Surfaces: Nyx I is the real colour map from our game data; every other body is a stylised noise texture (no maps there).
+   Places, radius, rotation and position of the sun come from daten.js (game data). */
+const $ = s => document.querySelector(s), RAD = Math.PI / 180
+const ARTEN = { landezone: ['Landezone', '#ffe9ad'], aussenposten: ['Außenposten', '#e8c56d'], ort: ['Ort', '#8fc4ff'], gebiet: ['Gebiet', '#ffe9ad'], extraction: ['Förderanlage', '#e8a14d'], science: ['Forschung', '#8fc4ff'], habitation: ['Siedlung', '#63d69b'],
+  securitypost: ['Wachposten', '#ff7a70'], surveyance: ['Vermessung', '#b8a5ff'], moisture: ['Wasserfarm', '#6fd3e6'], agriculture: ['Landwirtschaft', '#9bd663'] }
+const art = a => ARTEN[a] || ['Anlage', '#b7c2d9']
+/* stylised colours: low, middle, high ground, pole cap (0..1), bands (gas giants), lights (city) */
+const F = {
+  nyx1: ['#2f2d2b', '#6b6966', '#a9a196', .1],
+  stanton1: ['#4a3a22', '#8b6f3f', '#b79a63', .12], stanton1a: ['#6b4a2c', '#a87b4a', '#d1ab77', 0], stanton1b: ['#5b4a1c', '#a08532', '#cdb765', 0], stanton1c: ['#4d4038', '#857064', '#b29f90', 0], stanton1d: ['#54493c', '#8d7e69', '#bdb09a', 0],
+  stanton2: ['#b98a6a', '#e0b894', '#f3dcc2', 0, 1], stanton2a: ['#3f4146', '#73767d', '#a6a9af', 0], stanton2b: ['#6d5432', '#a98a58', '#d4bb8c', 0], stanton2c: ['#7f95ab', '#b9c9d8', '#e8f0f6', .5],
+  stanton3: ['#3a2c26', '#6a4d3f', '#8f6f5b', 0, 0, 1], stanton3a: ['#5b6b78', '#8fa3b1', '#cfdce4', .35], stanton3b: ['#4a5a55', '#7c908a', '#afc2bb', .1], stanton4: ['#27557d', '#8fb0c9', '#eef4f8', .55], stanton4a: ['#4f6f87', '#97b2c4', '#e6eff5', .5], stanton4b: ['#3f6075', '#7fa0b1', '#d4e2e9', .45], stanton4c: ['#6f8596', '#adbfcc', '#eef3f6', .6],
+  pyro1: ['#2e2723', '#5d4c42', '#8e7768', 0], pyro2: ['#6b3f20', '#a8703f', '#d3a673', 0], pyro3: ['#3e4a33', '#76805a', '#c3c7a5', .35], pyro4: ['#4b3328', '#7f5b48', '#b18c74', 0], pyro5: ['#3d5a3c', '#8aa35a', '#d3c77a', 0, 1], pyro5a: ['#6e5a1d', '#ab9137', '#d8c476', 0], pyro5b: ['#2b2626', '#574b49', '#84746f', 0],
+  pyro5c: ['#3d4a58', '#6d7d8d', '#a5b4c0', .1], pyro5d: ['#39463c', '#66786a', '#9cae9f', 0], pyro5f: ['#3a1f1c', '#6f3b33', '#a3695b', 0], pyro6: ['#3a4440', '#6c7a6f', '#a3ad98', .2] }
+const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace('ariel', 'arial')
+const alle = DATEN.koerper, nachName = s => s && !s.includes('{{') ? alle.find(k => norm(k.name) === norm(s)) : null
+for (const k of alle) k.orte = k.orte.map(([name, a, b, l]) => ({ name, art: a, b, l, v: [Math.cos(b * RAD) * Math.cos(l * RAD), Math.cos(b * RAD) * Math.sin(l * RAD), Math.sin(b * RAD)] }))
+
+/* the live place comes behind the # : browsers never send that part to a server, and a change needs no reload */
+let hier = null, hierOrt = null
+function standort() { const q = new URLSearchParams(location.hash.slice(1)), o = q.get('ort'); hier = nachName(q.get('koerper')) || null; hierOrt = hier && o ? hier.orte.find(x => norm(x.name) === norm(o)) || null : null }
+standort()
+let K = hier || alle[0], wahl = hierOrt, lon = 0, lat = 12 * RAD, zoom = 1, B = 0, dpr = Math.min(devicePixelRatio || 1, 2)
+
+/* ── sphere ── */
+const gl = $('#gl').getContext('webgl', { antialias: false, alpha: true, premultipliedAlpha: true }), cv = $('#oben'), c = cv.getContext('2d')
+let prog, U = {}
+if (gl) {
+  const s = (a, q) => { const x = gl.createShader(a); gl.shaderSource(x, q); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(x)); return x }
+  prog = gl.createProgram(); gl.attachShader(prog, s(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'))
+  gl.attachShader(prog, s(gl.FRAGMENT_SHADER, `precision highp float;
+uniform vec2 g; uniform float r, lo, la, so, saat, pol, gas, stadt, echt; uniform vec3 f1, f2, f3; uniform sampler2D tx;
+float h(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float n(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fb(vec3 p){float a=.5,s=0.;for(int i=0;i<7;i++){s+=a*n(p);p=p*2.03+vec3(7.1,3.7,5.3);a*=.5;}return s;}
+float hoehe(vec3 q){return gas>.5?fb(vec3(q.xy*1.2,q.z*9.)+saat+fb(q*3.+saat)*.9):fb(q*2.6+saat+fb(q*2.+saat*1.7)*1.5);}
+void main(){
+  vec2 s=(gl_FragCoord.xy-g*.5)/r; float d=dot(s,s), rand=sqrt(d);
+  if(d>1.){float gl=exp(-(rand-1.)*14.)*.55;gl_FragColor=vec4(vec3(.35,.6,1.)*gl,gl);return;}
+  float z=sqrt(1.-d);
+  vec3 v=vec3(s.x,s.y,z); float y=v.y*cos(la)+v.z*sin(la), w=v.z*cos(la)-v.y*sin(la);
+  vec3 q=vec3(w*cos(lo)-v.x*sin(lo),w*sin(lo)+v.x*cos(lo),y);
+  vec3 col; float bel=0.;
+  if(echt>.5){float u=fract(atan(q.y,q.x)/6.2831853+1.);col=texture2D(tx,vec2(u,.5-asin(clamp(q.z,-1.,1.))/3.1415927)).rgb*1.55;}
+  else{
+    float e=.012,a=hoehe(q); vec3 o=normalize(vec3(-q.y,q.x,1e-4)),t=cross(q,o);
+    bel=gas>.5?0.:(a-hoehe(normalize(q+(t-o)*e)))*9.;
+    float m=smoothstep(.25,.72,a); col=m<.5?mix(f1,f2,m*2.):mix(f2,f3,m*2.-1.);
+    col=mix(col,vec3(.9,.94,.97),smoothstep(1.02-pol*.45,1.1-pol*.4,abs(q.z)+(a-.5)*.35)*step(.01,pol));
+    col*=1.+clamp(bel,-.45,.45);
+  }
+  float sonne=q.x*cos(so)+q.y*sin(so), tag=smoothstep(-.16,.22,sonne);
+  vec3 nacht=col*vec3(.34,.42,.6);
+  if(stadt>.5){float l=smoothstep(.66,.8,n(q*90.))*smoothstep(.4,.6,n(q*9.));nacht+=vec3(1.,.72,.35)*l*.8;}
+  col=mix(nacht,col*(.55+.6*max(sonne,0.)+.15),tag);
+  col*=.55+.45*z; col+=vec3(.3,.55,1.)*pow(1.-z,3.)*(.25+.5*tag);
+  float aa=smoothstep(1.,1.-3./r,rand); gl_FragColor=vec4(col*aa,aa);
+}`)); gl.linkProgram(prog); gl.useProgram(prog)
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(prog, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(prog, 'p'), 2, gl.FLOAT, false, 0, 0)
+  for (const x of 'g r lo la so saat pol gas stadt echt f1 f2 f3'.split(' ')) U[x] = gl.getUniformLocation(prog, x)
+  if (typeof NYX1 === 'string') { const b = new Image(); b.onload = () => { gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, b); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); malen() }; b.src = NYX1 }
+}
+const farbe = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+/* longitude below the sun, same calculation as lib/tageszeit.ts (clock starts 01.01.2020 UTC; assumption, adjustable there) */
+function sonnenLaenge(k) { const std = (Date.now() - Date.UTC(2020, 0, 1)) / 36e5; return Math.atan2(-k.y, -k.x) / RAD - k.start - 360 * (std / k.drehung % 1) }
+const mod = w => ((w + 180) % 360 + 360) % 360 - 180
+
+/* ── projection ── */
+const radius = () => B * .455 * zoom
+function aufSchirm(v) { const [x, y, z] = v, o = -x * Math.sin(lon) + y * Math.cos(lon), w = x * Math.cos(lon) + y * Math.sin(lon), R = radius(); return { x: B / 2 + o * R, y: B / 2 - (z * Math.cos(lat) - w * Math.sin(lat)) * R, t: z * Math.sin(lat) + w * Math.cos(lat) } }
+let sichtbar = [], geplant = 0
+const malen = () => { geplant ||= requestAnimationFrame(() => { geplant = 0; zeichnen() }) }
+function linie(punkte) { c.beginPath(); let an = false; for (const v of punkte) { const s = aufSchirm(v); if (s.t < 0) { an = false; continue } an ? c.lineTo(s.x, s.y) : c.moveTo(s.x, s.y); an = true } c.stroke() }
+const kv = (b, l) => [Math.cos(b * RAD) * Math.cos(l * RAD), Math.cos(b * RAD) * Math.sin(l * RAD), Math.sin(b * RAD)]
+function zeichnen() {
+  if (!B) return
+  if (gl) {
+    const f = F[K.id] || ['#33405a', '#5f7192', '#9fb0cc', 0]
+    gl.viewport(0, 0, $('#gl').width, $('#gl').height); gl.uniform2f(U.g, $('#gl').width, $('#gl').height); gl.uniform1f(U.r, radius() * dpr); gl.uniform1f(U.lo, lon); gl.uniform1f(U.la, lat)
+    gl.uniform1f(U.so, sonnenLaenge(K) * RAD); gl.uniform1f(U.saat, alle.indexOf(K) * 3.71 + 1.3); gl.uniform1f(U.pol, f[3]); gl.uniform1f(U.gas, f[4] || 0); gl.uniform1f(U.stadt, f[5] || 0); gl.uniform1f(U.echt, K.id === 'nyx1' && typeof NYX1 === 'string' ? 1 : 0)
+    for (let i = 0; i < 3; i++) gl.uniform3fv(U['f' + (i + 1)], farbe(f[i])); gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, B, B)
+  c.strokeStyle = 'rgba(232,197,109,.17)'; c.lineWidth = 1
+  for (let b = -60; b <= 60; b += 30) linie(Array.from({ length: 121 }, (_, i) => kv(b, i * 3))); for (let l = 0; l < 360; l += 30) linie(Array.from({ length: 53 }, (_, i) => kv(-78 + i * 3, l)))
+  if (zoom < 1.12) { // gold scale ring, only while the whole globe is visible
+    c.strokeStyle = '#c9962a'; for (let i = 0; i < 180; i++) { const a = i * 2 * RAD, r1 = B * .475, r2 = r1 + (i % 15 ? 4 : 10); c.globalAlpha = i % 15 ? .5 : 1; c.beginPath(); c.moveTo(B / 2 + Math.cos(a) * r1, B / 2 + Math.sin(a) * r1); c.lineTo(B / 2 + Math.cos(a) * r2, B / 2 + Math.sin(a) * r2); c.stroke() } c.globalAlpha = 1 }
+  sichtbar = []; const belegt = [], gross = K.orte.length > 200
+  const reihe = [...K.orte].sort((a, b) => (b === wahl) - (a === wahl) || (b === hierOrt) - (a === hierOrt) || rang(a) - rang(b))
+  for (const o of reihe) {
+    if (gross && zoom < 2 && rang(o) > 1 && o !== wahl && o !== hierOrt) continue
+    const s = aufSchirm(o.v); if (s.t < .04 || s.x < -10 || s.y < -10 || s.x > B + 10 || s.y > B + 10) continue
+    sichtbar.push({ o, ...s }); const r = o === wahl ? 7 : rang(o) < 2 ? 5 : 3.6
+    c.globalAlpha = Math.min(1, .35 + s.t * 1.6); c.beginPath(); c.arc(s.x, s.y, r, 0, 7); c.fillStyle = art(o.art)[1]; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#060c19'; c.stroke()
+    if (o === wahl) { c.beginPath(); c.arc(s.x, s.y, 13, 0, 7); c.strokeStyle = '#ffe9ad'; c.lineWidth = 2; c.stroke() }
+    if (o === hierOrt) { c.beginPath(); c.arc(s.x, s.y, 18, 0, 7); c.strokeStyle = '#63d69b'; c.lineWidth = 2.5; c.stroke() }
+    const text = o === hierOrt ? 'DU · ' + o.name : o.name; c.font = `600 ${o === wahl ? 15 : 12.5}px "Titillium Web", Bahnschrift, sans-serif`
+    const w = c.measureText(text).width, k = { x: s.x + w + 30 > B ? s.x - w - (o === hierOrt ? 24 : 12) : s.x + (o === hierOrt ? 24 : o === wahl ? 18 : 11), y: s.y + 4.5, w }
+    if (o !== wahl && o !== hierOrt && (s.t < .25 || belegt.some(q => k.x < q.x + q.w + 4 && k.x + k.w + 4 > q.x && Math.abs(k.y - q.y) < 15))) { c.globalAlpha = 1; continue }
+    belegt.push(k); c.lineWidth = 3.5; c.strokeStyle = 'rgba(6,12,25,.85)'; c.strokeText(text, k.x, k.y); c.fillStyle = o === hierOrt ? '#9ff0c4' : '#f7efd9'; c.fillText(text, k.x, k.y); c.globalAlpha = 1
+  }
+}
+const rang = o => ({ landezone: 0, gebiet: 1 })[o.art] ?? 2
+
+/* ── fingers: one turns, two pinch; a tap picks the nearest place ── */
+const finger = new Map(); let weg = 0, abstand = 0
+const ku = $('#kugel'), grenz = z => Math.max(.85, Math.min(14, z))
+ku.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; ku.setPointerCapture(e.pointerId); finger.set(e.pointerId, [e.clientX, e.clientY]); if (finger.size === 1) weg = 0; else { weg = 99; abstand = spanne() } })
+ku.addEventListener('pointermove', e => {
+  const a = finger.get(e.pointerId); if (!a) return; const dx = (e.clientX - a[0]) / finger.size, dy = (e.clientY - a[1]) / finger.size; finger.set(e.pointerId, [e.clientX, e.clientY]); weg += Math.abs(dx) + Math.abs(dy)
+  lon -= dx / radius() / Math.max(.35, Math.cos(lat)); lat = Math.max(-1.5, Math.min(1.5, lat + dy / radius()))
+  if (finger.size === 2) { const n = spanne(); if (abstand) zoom = grenz(zoom * n / abstand); abstand = n }
+  malen() })
+const ab = e => { if (!finger.delete(e.pointerId)) return; abstand = 0; if (e.type === 'pointerup' && !finger.size && weg < 8) tippen(e) }
+ku.addEventListener('pointerup', ab); ku.addEventListener('pointercancel', ab)
+ku.addEventListener('wheel', e => { e.preventDefault(); zoom = grenz(zoom * Math.exp(-e.deltaY * .0015)); malen() }, { passive: false })
+function spanne() { const [a, b] = [...finger.values()]; return b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0 }
+function tippen(e) { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const n = sichtbar.map(s => [Math.hypot(s.x - x, s.y - y), s.o]).sort((a, b) => a[0] - b[0])[0]; waehlen(n && n[0] < 26 ? n[1] : null) }
+document.querySelectorAll('#zoom button').forEach(b => b.onclick = () => { const z = +b.dataset.z; if (z) zoom = grenz(zoom * z); else { if (hier && K !== hier) koerper(hier); zoom = 1; if (hierOrt) { waehlen(hierOrt); drehen(hierOrt) } } malen() })
+function drehen(o) { const l0 = lon, b0 = lat, dl = mod((o.l * RAD - lon) / RAD) * RAD, db = Math.max(-1.3, Math.min(1.3, o.b * RAD)) - lat, t0 = performance.now(); (function schritt(t) { const f = Math.min(1, (t - t0) / 450), g = f * f * (3 - 2 * f); lon = l0 + dl * g; lat = b0 + db * g; malen(); if (f < 1) requestAnimationFrame(schritt) })(t0) }
+
+/* ── right side ── */
+const SYS = { stanton: 'STANTON', pyro: 'PYRO', nyx: 'NYX' }
+function koerper(k) { K = k; if (wahl && !k.orte.includes(wahl)) wahl = null; zoom = 1; const s = wahl || k.orte.find(o => rang(o) === 0); if (s) { lon = s.l * RAD; lat = Math.max(-1, Math.min(1, s.b * RAD)) } rechts() }
+function knoepfe(ziel, liste) { ziel.replaceChildren(...liste.map(([text, an, f, k]) => { const b = document.createElement('button'); b.textContent = text; b.className = (an ? 'an ' : '') + (k || ''); b.onclick = f; return b })) }
+function rechts() {
+  knoepfe($('#system'), Object.entries(SYS).map(([s, n]) => [n, K.system === s, () => koerper(hier?.system === s ? hier : alle.find(k => k.system === s))]))
+  knoepfe($('#koerper'), alle.filter(k => k.system === K.system).map(k => [k.name, k === K, () => koerper(k), k.art === 'planet' ? 'p' : '']))
+  $('#titel b').textContent = K.name; $('#titel span').textContent = `${K.art === 'planet' ? 'Planet' : 'Mond'}\nØ ${Math.round(K.radius * 2).toLocaleString('de-DE')} km\nTag ${K.drehung.toLocaleString('de-DE', { maximumFractionDigits: 1 })} h`
+  $('#liste').replaceChildren(...(K.orte.length ? [...K.orte].sort((a, b) => Math.min(1, rang(a)) - Math.min(1, rang(b)) || a.name.localeCompare(b.name, 'de')).map(o => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = art(o.art)[1]; s.textContent = o.name; m.textContent = art(o.art)[0]; d.append(i, s, m); d.ort = o; d.onclick = () => { waehlen(o); drehen(o) }; return d }) : [Object.assign(document.createElement('div'), { textContent: 'Keine Orte in den Spieldaten' })]))
+  waehlen(wahl)
+}
+function waehlen(o) {
+  wahl = o; for (const d of $('#liste').children) { d.className = d.ort && d.ort === o ? 'an' : ''; if (d.className) d.scrollIntoView({ block: 'nearest' }) }
+  const z = (t, s = 'p') => Object.assign(document.createElement(s), { textContent: t })
+  if (!o) $('#info').replaceChildren(z('Ort antippen', 'b'), z('Ein Finger dreht, zwei Finger zoomen.'))
+  else {
+    const h = mod(o.l - sonnenLaenge(K)), tag = Math.abs(h) < 90, min = Math.round((tag ? 90 - h : ((-90 - h) % 360 + 360) % 360) / 360 * K.drehung * 60)
+    const km = hierOrt && K === hier && o !== hierOrt ? Math.acos(Math.max(-1, Math.min(1, o.v.reduce((s, x, i) => s + x * hierOrt.v[i], 0)))) * K.radius : 0
+    $('#info').replaceChildren(z(o.name, 'b'), z(`${art(o.art)[0]} · ${K.name}${km ? ` · ${Math.round(km).toLocaleString('de-DE')} km von dir` : o === hierOrt ? ' · hier bist du' : ''}`),
+      z(`${tag ? '☀ Tag' : '☾ Nacht'}, ${tag ? 'Sonnenuntergang' : 'Sonnenaufgang'} in etwa ${min >= 60 ? Math.floor(min / 60) + ' h ' : ''}${min % 60} min`))
+  }
+  malen()
+}
+function groesse() { B = ku.clientWidth; for (const x of [cv, $('#gl')]) x.width = x.height = Math.round(B * dpr); malen() }
+new ResizeObserver(groesse).observe(ku); koerper(K)
+addEventListener('hashchange', () => { const alt = hier; standort(); if (hier && hier !== alt) { wahl = hierOrt; koerper(hier) } else malen() })
+document.fonts?.ready.then(malen); setInterval(() => { malen() }, 30000)
