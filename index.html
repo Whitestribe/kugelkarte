@@ -25,7 +25,7 @@
   #info { border: 1px solid #8a6a2b; background: #0f1c36; padding: 8px 12px; min-height: 96px; } #info b { display: block; font-size: 18px; color: #ffe9ad; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #info p { margin: 3px 0 0; color: #b7c2d9; }
   #suche { position: relative; flex: none; } #suche input { width: 100%; height: 36px; font: inherit; color: #f2e8cf; background: #0b1428; border: 1px solid #8a6a2b; padding: 0 44px 0 12px; outline: none; -webkit-appearance: none; } #suche input:focus { border-color: #f6d98a; } #suche input::placeholder { color: #8794b0; } #suche input::-webkit-search-cancel-button { display: none; }
   #suche button { position: absolute; right: 2px; top: 2px; width: 38px; height: 32px; display: none; font-size: 16px; } #suche.voll button { display: block; }
-  #info p.anflug { color: #f2e8cf; } #info strong { color: #f6d98a; font-weight: 600; }
+  #info p.anflug { color: #f2e8cf; } #info p.oder { font-size: 12px; color: #8794b0; } #info strong { color: #f6d98a; font-weight: 600; }
   #hinweis { color: #8794b0; font-size: 11px; line-height: 1.2; }
 </style></head><body>
 <div id="alles">
@@ -33,7 +33,7 @@
     <div id="zoom"><button data-z="1.5">+</button><button data-z="0.6667">−</button><button data-z="0" title="Zu mir" style="font-size:20px">◎</button></div><div id="modus"></div></div>
   <div id="rechts"><div class="reihe" id="system"></div><div id="koerper"></div><div id="suche"><input type="search" placeholder="Ort suchen …" autocomplete="off" spellcheck="false"><button aria-label="Suche leeren">✕</button></div><div id="liste"></div><div id="info"></div><div id="hinweis">Inoffizielles Fanprojekt von Velaris Dominion, nicht mit Cloud Imperium verbunden.</div></div>
 </div>
-<script src="daten.js?v=3"></script><script src="karte.js?v=4"></script>
+<script src="daten.js?v=3"></script><script src="karte.js?v=6"></script>
 <!-- real Nyx I surface from our game data, kept on our own server (not in this repo); if it does not load, the stylised map stays -->
 <script async src="https://test.velaris-dominion.org/static/gameglass/nyx1.js?v=1" onload="window.nyxBereit && nyxBereit()"></script>
 </body></html>

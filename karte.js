@@ -113,10 +113,15 @@ const rang = o => ({ landezone: 0, gebiet: 1 })[o.art] ?? 2
 /* approach for places you cannot jump to: quantum to the nearest place with a marker, then fly a course.
    Assumption (not in our data): hidden caches, caves, camps, areas and unnamed things have no quantum marker in the star map. Same course maths as kurs() in lib/planet.ts (0 = north, like the HUD compass). */
 const OHNE_QT = new Set(['outlaw_supplycache', 'cave', 'campsite', 'game_logic', 'gebiet', 'region'])
-const anfliegbar = o => !OHNE_QT.has(o.art)
+// "Liberated …" places (former outlaw sites) are not in the in-game star map either (Tobi 20.12., Liberated Fort Crese)
+const anfliegbar = o => !OHNE_QT.has(o.art) && !/^liberated /i.test(o.name)
 function kursGrad(a, b) { const f1 = a.b * RAD, f2 = b.b * RAD, dl = (b.l - a.l) * RAD; return Math.round((Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)) / RAD + 360) % 360) }
 const bogenKm = (a, b) => Math.acos(Math.max(-1, Math.min(1, a.v.reduce((s, x, i) => s + x * b.v[i], 0)))) * K.radius
-function anflug(o) { if (!o || anfliegbar(o)) return null; let best = null; for (const q of K.orte) if (anfliegbar(q)) { const km = bogenKm(q, o); if (!best || km < best.km) best = { von: q, km } } return best && { ...best, kurs: kursGrad(best.von, o) } }
+// the three nearest starts: if the first one is missing in the game's star map, the next one may be there
+let startWahl = false, eigenStart = null // eigenStart = { ziel, von }: a start the player picked because he finds it in the star map
+function anflug(o) {
+  if (eigenStart && eigenStart.ziel === o) { const v = eigenStart.von; return { von: v, km: bogenKm(v, o), kurs: kursGrad(v, o), weitere: [], eigen: true } }
+  if (!o || anfliegbar(o)) return null; const l = K.orte.filter(anfliegbar).map(q => ({ von: q, km: bogenKm(q, o) })).sort((a, b) => a.km - b.km).slice(0, 3).map(x => ({ ...x, kurs: kursGrad(x.von, o) })); return l.length ? { ...l[0], weitere: l.slice(1) } : null }
 const kmText = km => km < 10 ? km.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' km' : Math.round(km).toLocaleString('de-DE') + ' km'
 
 /* ── fingers: one turns, two pinch; a tap picks the nearest place ── */
@@ -153,7 +158,7 @@ function treffer() {
   // names that start with the text first, then the system you are looking at, then A–Z
   const rang2 = h => (such(h.name).startsWith(q) ? 0 : 2) + (h.was.endsWith(SYS[K.system]) || alle.some(k => k.system === K.system && h.was.endsWith(k.name)) ? 0 : 1)
   hits.sort((a, b) => rang2(a) - rang2(b) || a.name.localeCompare(b.name, 'de', { numeric: true }))
-  const zeilen = hits.slice(0, 80).map(h => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = h.farbe; s.textContent = h.name; m.textContent = h.was; d.append(i, s, m); d.ort = h.ort; d.onclick = () => { $('#suche input').value = ''; $('#suche').classList.remove('voll'); h.los() }; return d })
+  const zeilen = hits.slice(0, 80).map(h => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = h.farbe; s.textContent = h.name; m.textContent = h.was; d.append(i, s, m); d.ort = h.ort; d.onclick = () => { $('#suche input').value = ''; $('#suche').classList.remove('voll'); if (startWahl && h.ort && K.orte.includes(h.ort)) { rechts(); waehlen(h.ort) } else h.los() }; return d })
   $('#liste').replaceChildren(...(zeilen.length ? zeilen : [Object.assign(document.createElement('div'), { textContent: 'Nichts gefunden' })]))
   if (hits.length > 80) $('#liste').append(Object.assign(document.createElement('div'), { textContent: `… und ${hits.length - 80} weitere, bitte genauer suchen` }))
 }
@@ -172,6 +177,8 @@ function rechts() {
   waehlen(wahl)
 }
 function waehlen(o) {
+  if (startWahl && wahl && o && o !== wahl && K.orte.includes(o)) { eigenStart = { ziel: wahl, von: o }; startWahl = false; o = wahl }
+  else if (startWahl && o !== wahl) startWahl = false
   wahl = o; for (const d of $('#liste').children) { d.className = d.ort && d.ort === o ? 'an' : ''; if (d.className) d.scrollIntoView({ block: 'nearest' }) }
   const z = (t, s = 'p') => Object.assign(document.createElement(s), { textContent: t })
   if (!o) $('#info').replaceChildren(z('Ort antippen', 'b'), z('Ein Finger dreht, zwei Finger zoomen.'))
@@ -180,7 +187,14 @@ function waehlen(o) {
     const km = hierOrt && K === hier && o !== hierOrt ? Math.acos(Math.max(-1, Math.min(1, o.v.reduce((s, x, i) => s + x * hierOrt.v[i], 0)))) * K.radius : 0
     $('#info').replaceChildren(z(o.name, 'b'), z(`${art(o.art)[0]} · ${K.name}${km ? ` · ${Math.round(km).toLocaleString('de-DE')} km von dir` : o === hierOrt ? ' · hier bist du' : ''}`),
       z(`${tag ? '☀ Tag' : '☾ Nacht'}, ${tag ? 'Sonnenuntergang' : 'Sonnenaufgang'} in etwa ${min >= 60 ? Math.floor(min / 60) + ' h ' : ''}${min % 60} min`))
-    const an = anflug(o); if (an) { const p = z(''), g = t => Object.assign(document.createElement('strong'), { textContent: t }); p.className = 'anflug'; p.append('Anflug: Quantum zu ', g(an.von.name), ', dann ', g(`Kurs ${an.kurs}°`), ' für ', g(kmText(an.km))); $('#info').append(p) }
+    const an = anflug(o); if (an) { const p = z(''), g = t => Object.assign(document.createElement('strong'), { textContent: t }); p.className = 'anflug'; p.append('Anflug: Quantum zu ', g(an.von.name), ', dann ', g(`Kurs ${an.kurs}°`), ' für ', g(kmText(an.km))); $('#info').append(p)
+      if (an.weitere.length) $('#info').append(Object.assign(z('Oder: ' + an.weitere.map(x => `${x.von.name}, ${x.kurs}°, ${kmText(x.km)}`).join(' · ')), { className: 'oder' })) }
+    if (an) {
+      const b = document.createElement('button'); b.textContent = startWahl ? 'START ANTIPPEN …' : an?.eigen ? 'VORSCHLAG ZEIGEN' : 'ANDEREN START WÄHLEN'; if (startWahl) b.className = 'an'
+      b.onclick = () => { if (an?.eigen) { eigenStart = null; startWahl = false } else startWahl = !startWahl; waehlen(wahl) }
+      $('#info').append(b)
+      if (startWahl) $('#info').append(Object.assign(z('Tippe den Ort an, den du in der Sternenkarte findest (Kugel, Liste oder Suche).'), { className: 'oder' }))
+    }
   }
   malen()
 }
