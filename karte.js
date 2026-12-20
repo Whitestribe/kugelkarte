@@ -3,7 +3,9 @@
    Places, radius, rotation and position of the sun come from daten.js (game data). */
 const $ = s => document.querySelector(s), RAD = Math.PI / 180
 const ARTEN = { landezone: ['Landezone', '#ffe9ad'], aussenposten: ['Außenposten', '#e8c56d'], ort: ['Ort', '#8fc4ff'], gebiet: ['Gebiet', '#ffe9ad'], extraction: ['Förderanlage', '#e8a14d'], science: ['Forschung', '#8fc4ff'], habitation: ['Siedlung', '#63d69b'],
-  securitypost: ['Wachposten', '#ff7a70'], surveyance: ['Vermessung', '#b8a5ff'], moisture: ['Wasserfarm', '#6fd3e6'], agriculture: ['Landwirtschaft', '#9bd663'] }
+  securitypost: ['Wachposten', '#ff7a70'], surveyance: ['Vermessung', '#b8a5ff'], moisture: ['Wasserfarm', '#6fd3e6'], agriculture: ['Landwirtschaft', '#9bd663'],
+  outlaw_supplycache: ['Versteck', '#a8a29e'], cave: ['Höhle', '#a8a29e'], campsite: ['Lagerplatz', '#63d69b'], construction: ['Baustelle', '#c4a5fd'], logistics: ['Logistik', '#c4a5fd'],
+  compound: ['Anlage', '#63d69b'], communications: ['Funkstation', '#8fc4ff'] } // names and colours as in lib/planet.ts (ORT_ARTEN, ORT_GRUPPEN)
 const art = a => ARTEN[a] || ['Anlage', '#b7c2d9']
 /* stylised colours: low, middle, high ground, pole cap (0..1), bands (gas giants), lights (city) */
 const F = {
@@ -87,10 +89,13 @@ function zeichnen() {
   for (let b = -60; b <= 60; b += 30) linie(Array.from({ length: 121 }, (_, i) => kv(b, i * 3))); for (let l = 0; l < 360; l += 30) linie(Array.from({ length: 53 }, (_, i) => kv(-78 + i * 3, l)))
   if (zoom < 1.12) { // gold scale ring, only while the whole globe is visible
     c.strokeStyle = '#c9962a'; for (let i = 0; i < 180; i++) { const a = i * 2 * RAD, r1 = B * .475, r2 = r1 + (i % 15 ? 4 : 10); c.globalAlpha = i % 15 ? .5 : 1; c.beginPath(); c.moveTo(B / 2 + Math.cos(a) * r1, B / 2 + Math.sin(a) * r1); c.lineTo(B / 2 + Math.cos(a) * r2, B / 2 + Math.sin(a) * r2); c.stroke() } c.globalAlpha = 1 }
+  const an = anflug(wahl); if (an) { // great-circle line from the quantum place to the target
+    const n = 40, [p, q] = [an.von.v, wahl.v], w = Math.acos(Math.max(-1, Math.min(1, p.reduce((s, x, i) => s + x * q[i], 0)))) || 1e-9
+    c.setLineDash([6, 5]); c.strokeStyle = '#f6d98a'; c.lineWidth = 2.5; linie(Array.from({ length: n + 1 }, (_, i) => { const t = i / n, f1 = Math.sin((1 - t) * w) / Math.sin(w), f2 = Math.sin(t * w) / Math.sin(w); return p.map((x, j) => x * f1 + q[j] * f2) })); c.setLineDash([]) }
   sichtbar = []; const belegt = [], gross = K.orte.length > 200
   const reihe = [...K.orte].sort((a, b) => (b === wahl) - (a === wahl) || (b === hierOrt) - (a === hierOrt) || rang(a) - rang(b))
   for (const o of reihe) {
-    if (gross && zoom < 2 && rang(o) > 1 && o !== wahl && o !== hierOrt) continue
+    if (gross && zoom < 2 && rang(o) > 1 && o !== wahl && o !== hierOrt && o !== an?.von) continue
     const s = aufSchirm(o.v); if (s.t < .04 || s.x < -10 || s.y < -10 || s.x > B + 10 || s.y > B + 10) continue
     sichtbar.push({ o, ...s }); const r = o === wahl ? 7 : rang(o) < 2 ? 5 : 3.6
     c.globalAlpha = Math.min(1, .35 + s.t * 1.6); c.beginPath(); c.arc(s.x, s.y, r, 0, 7); c.fillStyle = art(o.art)[1]; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#060c19'; c.stroke()
@@ -98,11 +103,19 @@ function zeichnen() {
     if (o === hierOrt) { c.beginPath(); c.arc(s.x, s.y, 18, 0, 7); c.strokeStyle = '#63d69b'; c.lineWidth = 2.5; c.stroke() }
     const text = o === hierOrt ? 'DU · ' + o.name : o.name; c.font = `600 ${o === wahl ? 15 : 12.5}px "Titillium Web", Bahnschrift, sans-serif`
     const w = c.measureText(text).width, k = { x: s.x + w + 30 > B ? s.x - w - (o === hierOrt ? 24 : 12) : s.x + (o === hierOrt ? 24 : o === wahl ? 18 : 11), y: s.y + 4.5, w }
-    if (o !== wahl && o !== hierOrt && (s.t < .25 || belegt.some(q => k.x < q.x + q.w + 4 && k.x + k.w + 4 > q.x && Math.abs(k.y - q.y) < 15))) { c.globalAlpha = 1; continue }
+    if (o !== wahl && o !== hierOrt && o !== an?.von && (s.t < .25 || belegt.some(q => k.x < q.x + q.w + 4 && k.x + k.w + 4 > q.x && Math.abs(k.y - q.y) < 15))) { c.globalAlpha = 1; continue }
     belegt.push(k); c.lineWidth = 3.5; c.strokeStyle = 'rgba(6,12,25,.85)'; c.strokeText(text, k.x, k.y); c.fillStyle = o === hierOrt ? '#9ff0c4' : '#f7efd9'; c.fillText(text, k.x, k.y); c.globalAlpha = 1
   }
 }
 const rang = o => ({ landezone: 0, gebiet: 1 })[o.art] ?? 2
+/* approach for places you cannot jump to: quantum to the nearest place with a marker, then fly a course.
+   Assumption (not in our data): hidden caches, caves, camps, areas and unnamed things have no quantum marker in the star map. Same course maths as kurs() in lib/planet.ts (0 = north, like the HUD compass). */
+const OHNE_QT = new Set(['outlaw_supplycache', 'cave', 'campsite', 'game_logic', 'gebiet', 'region'])
+const anfliegbar = o => !OHNE_QT.has(o.art)
+function kursGrad(a, b) { const f1 = a.b * RAD, f2 = b.b * RAD, dl = (b.l - a.l) * RAD; return Math.round((Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)) / RAD + 360) % 360) }
+const bogenKm = (a, b) => Math.acos(Math.max(-1, Math.min(1, a.v.reduce((s, x, i) => s + x * b.v[i], 0)))) * K.radius
+function anflug(o) { if (!o || anfliegbar(o)) return null; let best = null; for (const q of K.orte) if (anfliegbar(q)) { const km = bogenKm(q, o); if (!best || km < best.km) best = { von: q, km } } return best && { ...best, kurs: kursGrad(best.von, o) } }
+const kmText = km => km < 10 ? km.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' km' : Math.round(km).toLocaleString('de-DE') + ' km'
 
 /* ── fingers: one turns, two pinch; a tap picks the nearest place ── */
 const finger = new Map(); let weg = 0, abstand = 0
@@ -124,6 +137,27 @@ function drehen(o) { const l0 = lon, b0 = lat, dl = mod((o.l * RAD - lon) / RAD)
 
 /* ── right side ── */
 const SYS = { stanton: 'STANTON', pyro: 'PYRO', nyx: 'NYX' }
+/* ── search: while the field has text, the list shows hits from all systems instead of the current body ── */
+const such = s => norm(s).replace('arial', 'ariel') // norm() turns "ariel" into "arial"; undo it so both spellings match
+const suchText = () => such($('#suche input').value)
+function treffer() {
+  const q = suchText(), hits = []
+  for (const k of alle) {
+    if (such(k.name).includes(q)) hits.push({ name: k.name, farbe: '#ffe9ad', was: (k.art === 'planet' ? 'Planet' : 'Mond') + ' · ' + SYS[k.system], los: () => { wahl = null; koerper(k); wechseln('kugel') } })
+    for (const o of k.orte) if (such(o.name).includes(q)) hits.push({ name: o.name, farbe: art(o.art)[1], was: art(o.art)[0] + ' · ' + k.name, ort: o, los: () => { wahl = o; koerper(k); wechseln('kugel'); drehen(o) } })
+  }
+  for (const [s, z] of Object.entries(ZIELE)) for (const o of z) if (!alle.some(k => norm(k.name) === norm(o.name)) && such(o.name).includes(q))
+    hits.push({ name: o.name, farbe: SART[o.art][1], was: SART[o.art][0] + ' · ' + SYS[s], ort: o, los: () => { K = alle.find(k => k.system === s); wechseln('system'); systemWaehlen(o, true) } })
+  // names that start with the text first, then the system you are looking at, then A–Z
+  const rang2 = h => (such(h.name).startsWith(q) ? 0 : 2) + (h.was.endsWith(SYS[K.system]) || alle.some(k => k.system === K.system && h.was.endsWith(k.name)) ? 0 : 1)
+  hits.sort((a, b) => rang2(a) - rang2(b) || a.name.localeCompare(b.name, 'de', { numeric: true }))
+  const zeilen = hits.slice(0, 80).map(h => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = h.farbe; s.textContent = h.name; m.textContent = h.was; d.append(i, s, m); d.ort = h.ort; d.onclick = () => { $('#suche input').value = ''; $('#suche').classList.remove('voll'); h.los() }; return d })
+  $('#liste').replaceChildren(...(zeilen.length ? zeilen : [Object.assign(document.createElement('div'), { textContent: 'Nichts gefunden' })]))
+  if (hits.length > 80) $('#liste').append(Object.assign(document.createElement('div'), { textContent: `… und ${hits.length - 80} weitere, bitte genauer suchen` }))
+}
+function listeSetzen(zeilen) { if (suchText()) treffer(); else $('#liste').replaceChildren(...zeilen) }
+$('#suche input').oninput = () => { $('#suche').classList.toggle('voll', !!$('#suche input').value); suchText() ? treffer() : rechts() }
+$('#suche button').onclick = () => { $('#suche input').value = ''; $('#suche').classList.remove('voll'); rechts(); $('#suche input').blur() }
 function koerper(k) { K = k; if (wahl && !k.orte.includes(wahl)) wahl = null; zoom = 1; const s = wahl || k.orte.find(o => rang(o) === 0); if (s) { lon = s.l * RAD; lat = Math.max(-1, Math.min(1, s.b * RAD)) } rechts() }
 function knoepfe(ziel, liste) { ziel.replaceChildren(...liste.map(([text, an, f, k]) => { const b = document.createElement('button'); b.textContent = text; b.className = (an ? 'an ' : '') + (k || ''); b.onclick = f; return b })) }
 function rechts() {
@@ -132,7 +166,7 @@ function rechts() {
   knoepfe($('#modus'), [['PLANET', modus === 'kugel', () => wechseln('kugel')], ['SYSTEM', modus === 'system', () => wechseln('system')]])
   if (modus === 'system') return systemRechts()
   $('#titel b').textContent = K.name; $('#titel span').textContent = `${K.art === 'planet' ? 'Planet' : 'Mond'}\nØ ${Math.round(K.radius * 2).toLocaleString('de-DE')} km\nTag ${K.drehung.toLocaleString('de-DE', { maximumFractionDigits: 1 })} h`
-  $('#liste').replaceChildren(...(K.orte.length ? [...K.orte].sort((a, b) => Math.min(1, rang(a)) - Math.min(1, rang(b)) || a.name.localeCompare(b.name, 'de')).map(o => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = art(o.art)[1]; s.textContent = o.name; m.textContent = art(o.art)[0]; d.append(i, s, m); d.ort = o; d.onclick = () => { waehlen(o); drehen(o) }; return d }) : [Object.assign(document.createElement('div'), { textContent: 'Keine Orte in den Spieldaten' })]))
+  listeSetzen((K.orte.length ? [...K.orte].sort((a, b) => Math.min(1, rang(a)) - Math.min(1, rang(b)) || a.name.localeCompare(b.name, 'de')).map(o => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = art(o.art)[1]; s.textContent = o.name; m.textContent = art(o.art)[0]; d.append(i, s, m); d.ort = o; d.onclick = () => { waehlen(o); drehen(o) }; return d }) : [Object.assign(document.createElement('div'), { textContent: 'Keine Orte in den Spieldaten' })]))
   waehlen(wahl)
 }
 function waehlen(o) {
@@ -144,6 +178,7 @@ function waehlen(o) {
     const km = hierOrt && K === hier && o !== hierOrt ? Math.acos(Math.max(-1, Math.min(1, o.v.reduce((s, x, i) => s + x * hierOrt.v[i], 0)))) * K.radius : 0
     $('#info').replaceChildren(z(o.name, 'b'), z(`${art(o.art)[0]} · ${K.name}${km ? ` · ${Math.round(km).toLocaleString('de-DE')} km von dir` : o === hierOrt ? ' · hier bist du' : ''}`),
       z(`${tag ? '☀ Tag' : '☾ Nacht'}, ${tag ? 'Sonnenuntergang' : 'Sonnenaufgang'} in etwa ${min >= 60 ? Math.floor(min / 60) + ' h ' : ''}${min % 60} min`))
+    const an = anflug(o); if (an) { const p = z(''), g = t => Object.assign(document.createElement('strong'), { textContent: t }); p.className = 'anflug'; p.append('Anflug: Quantum zu ', g(an.von.name), ', dann ', g(`Kurs ${an.kurs}°`), ' für ', g(kmText(an.km))); $('#info').append(p) }
   }
   malen()
 }
@@ -199,7 +234,7 @@ function systemZeichnen() {
 }
 function systemRechts() {
   $('#titel b').textContent = SYS[K.system]; $('#titel span').textContent = 'Sternenkarte\nvon oben'
-  $('#liste').replaceChildren(...[...sysZiele()].sort((a, b) => Object.keys(SART).indexOf(a.art) - Object.keys(SART).indexOf(b.art) || a.name.localeCompare(b.name, 'de', { numeric: true })).map(o => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = SART[o.art][1]; s.textContent = o.name; m.textContent = SART[o.art][0]; d.append(i, s, m); d.ort = o; d.onclick = () => systemWaehlen(o, true); return d }))
+  listeSetzen([...sysZiele()].sort((a, b) => Object.keys(SART).indexOf(a.art) - Object.keys(SART).indexOf(b.art) || a.name.localeCompare(b.name, 'de', { numeric: true })).map(o => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = SART[o.art][1]; s.textContent = o.name; m.textContent = SART[o.art][0]; d.append(i, s, m); d.ort = o; d.onclick = () => systemWaehlen(o, true); return d }))
   systemWaehlen(sysWahl)
 }
 function systemWaehlen(o, hin) {
