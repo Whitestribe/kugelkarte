@@ -15,6 +15,8 @@
   button.an { background: linear-gradient(#f6d98a, #c9962a); color: #1d1404; border-color: #fff3cd; font-weight: 600; }
   #titel { position: absolute; left: 10px; top: 6px; pointer-events: none; } #titel b { font-size: 22px; letter-spacing: 1px; display: block; color: #ffe9ad; } #titel span { color: #b7c2d9; white-space: pre; font-size: 13px; line-height: 1.35; }
   #modus { position: absolute; right: 8px; top: 8px; display: flex; gap: 6px; } #modus button { width: 78px; height: 34px; font-size: 13px; letter-spacing: 1px; }
+  #ansicht { position: absolute; left: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 6px; } #ansicht button { width: 78px; height: 30px; font-size: 12px; letter-spacing: 1px; }
+  .legende { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 5px; font-size: 12px; color: #b7c2d9; } .legende i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border: 1px solid #0006; }
   #info button { margin-top: 6px; height: 34px; padding: 0 14px; }
   #rechts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 8px 0; }
   .reihe { display: flex; gap: 6px; } .reihe button { flex: 1; height: 38px; letter-spacing: 1px; }
@@ -30,10 +32,10 @@
 </style></head><body>
 <div id="alles">
   <div id="kugel"><canvas id="gl"></canvas><canvas id="oben"></canvas><div id="titel"><b></b><span></span></div>
-    <div id="zoom"><button data-z="1.5">+</button><button data-z="0.6667">−</button><button data-z="0" title="Zu mir" style="font-size:20px">◎</button></div><div id="modus"></div></div>
+    <div id="zoom"><button data-z="1.5">+</button><button data-z="0.6667">−</button><button data-z="0" title="Zu mir" style="font-size:20px">◎</button></div><div id="modus"></div><div id="ansicht"></div></div>
   <div id="rechts"><div class="reihe" id="system"></div><div id="koerper"></div><div id="suche"><input type="search" placeholder="Ort suchen …" autocomplete="off" spellcheck="false"><button aria-label="Suche leeren">✕</button></div><div id="liste"></div><div id="info"></div><div id="hinweis">Inoffizielles Fanprojekt von Velaris Dominion, nicht mit Cloud Imperium verbunden.</div></div>
 </div>
-<script src="daten.js?v=3"></script><script src="karte.js?v=6"></script>
-<!-- real Nyx I surface from our game data, kept on our own server (not in this repo); if it does not load, the stylised map stays -->
-<script async src="https://test.velaris-dominion.org/static/gameglass/nyx1.js?v=1" onload="window.nyxBereit && nyxBereit()"></script>
+<script src="daten.js?v=3"></script><script src="karte.js?v=7"></script>
+<!-- real Nyx I surface, biomes and heights from our game data, kept on our own server (not in this repo); if it does not load, the stylised map stays -->
+<script async src="https://test.velaris-dominion.org/static/gameglass/nyx1.js?v=2" onload="window.nyxBereit && nyxBereit()"></script>
 </body></html>

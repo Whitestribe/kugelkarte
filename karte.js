@@ -27,7 +27,7 @@ let K = hier || alle[0], wahl = hierOrt, lon = 0, lat = 12 * RAD, zoom = 1, B = 
 
 /* ── sphere ── */
 const gl = $('#gl').getContext('webgl', { antialias: false, alpha: true, premultipliedAlpha: true }), cv = $('#oben'), c = cv.getContext('2d')
-let prog, U = {}, nyxDa = false
+let prog, U = {}, nyxTex = {}, nyxAnsicht = 'echt' // Nyx I: one texture per look (ECHT, BIOME, HÖHE), loaded when nyx1.js has arrived
 if (gl) {
   const s = (a, q) => { const x = gl.createShader(a); gl.shaderSource(x, q); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(x)); return x }
   prog = gl.createProgram(); gl.attachShader(prog, s(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'))
@@ -44,7 +44,7 @@ void main(){
   vec3 v=vec3(s.x,s.y,z); float y=v.y*cos(la)+v.z*sin(la), w=v.z*cos(la)-v.y*sin(la);
   vec3 q=vec3(w*cos(lo)-v.x*sin(lo),w*sin(lo)+v.x*cos(lo),y);
   vec3 col; float bel=0.;
-  if(echt>.5){float u=fract(atan(q.y,q.x)/6.2831853+1.);col=texture2D(tx,vec2(u,.5-asin(clamp(q.z,-1.,1.))/3.1415927)).rgb*1.55;}
+  if(echt>.5){float u=fract(atan(q.y,q.x)/6.2831853+1.);col=texture2D(tx,vec2(u,.5-asin(clamp(q.z,-1.,1.))/3.1415927)).rgb*echt;}
   else{
     float e=.012,a=hoehe(q); vec3 o=normalize(vec3(-q.y,q.x,1e-4)),t=cross(q,o);
     bel=gas>.5?0.:(a-hoehe(normalize(q+(t-o)*e)))*9.;
@@ -62,7 +62,14 @@ void main(){
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(prog, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(prog, 'p'), 2, gl.FLOAT, false, 0, 0)
   for (const x of 'g r lo la so saat pol gas stadt echt f1 f2 f3'.split(' ')) U[x] = gl.getUniformLocation(prog, x)
   // the real Nyx I map may arrive later (public page loads nyx1.js async from our test site); until then the stylised one is drawn
-  window.nyxBereit = () => { if (typeof NYX1 !== 'string' || nyxDa) return; const b = new Image(); b.onload = () => { gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, b); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); nyxDa = true; malen() }; b.src = NYX1 }
+  window.nyxBereit = () => {
+    // typeof is safe for names that nyx1.js has not declared (yet)
+    const quellen = { echt: typeof NYX1 === 'string' && NYX1, biom: typeof NYX1_BIOM === 'string' && NYX1_BIOM, hoehe: typeof NYX1_HOEHE === 'string' && NYX1_HOEHE }
+    for (const [k, src] of Object.entries(quellen)) {
+      if (typeof src !== 'string' || nyxTex[k]) continue
+      const b = new Image(); b.onload = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, b); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); nyxTex[k] = t; rechts(); malen() }; b.src = src
+    }
+  }
   nyxBereit()
 }
 const farbe = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
@@ -83,7 +90,7 @@ function zeichnen() {
   if (gl) {
     const f = F[K.id] || ['#33405a', '#5f7192', '#9fb0cc', 0]
     gl.viewport(0, 0, $('#gl').width, $('#gl').height); gl.uniform2f(U.g, $('#gl').width, $('#gl').height); gl.uniform1f(U.r, radius() * dpr); gl.uniform1f(U.lo, lon); gl.uniform1f(U.la, lat)
-    gl.uniform1f(U.so, sonnenLaenge(K) * RAD); gl.uniform1f(U.saat, alle.indexOf(K) * 3.71 + 1.3); gl.uniform1f(U.pol, f[3]); gl.uniform1f(U.gas, f[4] || 0); gl.uniform1f(U.stadt, f[5] || 0); gl.uniform1f(U.echt, K.id === 'nyx1' && nyxDa ? 1 : 0)
+    gl.uniform1f(U.so, sonnenLaenge(K) * RAD); gl.uniform1f(U.saat, alle.indexOf(K) * 3.71 + 1.3); gl.uniform1f(U.pol, f[3]); gl.uniform1f(U.gas, f[4] || 0); gl.uniform1f(U.stadt, f[5] || 0); const nt = K.id === 'nyx1' && nyxTex[nyxAnsicht]; if (nt) gl.bindTexture(gl.TEXTURE_2D, nt); gl.uniform1f(U.echt, nt ? (nyxAnsicht === 'echt' ? 1.55 : 1) : 0)
     for (let i = 0; i < 3; i++) gl.uniform3fv(U['f' + (i + 1)], farbe(f[i])); gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, B, B)
@@ -171,17 +178,25 @@ function rechts() {
   knoepfe($('#system'), Object.entries(SYS).map(([s, n]) => [n, K.system === s, () => { koerper(hier?.system === s ? hier : alle.find(k => k.system === s)); if (modus === 'system') systemAnsicht() }]))
   knoepfe($('#koerper'), alle.filter(k => k.system === K.system).map(k => [k.name, k === K && modus === 'kugel', () => { if (modus === 'system') systemWaehlen(sysZiele().find(z => norm(z.name) === norm(k.name)), true); else koerper(k) }, k.art === 'planet' ? 'p' : '']))
   knoepfe($('#modus'), [['PLANET', modus === 'kugel', () => wechseln('kugel')], ['SYSTEM', modus === 'system', () => wechseln('system')]])
+  const ansichten = [['ECHT', 'echt'], ['BIOME', 'biom'], ['HÖHE', 'hoehe']].filter(([, k]) => nyxTex[k])
+  knoepfe($('#ansicht'), modus === 'kugel' && K.id === 'nyx1' && ansichten.length > 1 ? ansichten.map(([t, k]) => [t, nyxAnsicht === k, () => { nyxAnsicht = k; rechts(); malen() }]) : [])
   if (modus === 'system') return systemRechts()
   $('#titel b').textContent = K.name; $('#titel span').textContent = `${K.art === 'planet' ? 'Planet' : 'Mond'}\nØ ${Math.round(K.radius * 2).toLocaleString('de-DE')} km\nTag ${K.drehung.toLocaleString('de-DE', { maximumFractionDigits: 1 })} h`
   listeSetzen((K.orte.length ? [...K.orte].sort((a, b) => Math.min(1, rang(a)) - Math.min(1, rang(b)) || a.name.localeCompare(b.name, 'de')).map(o => { const d = document.createElement('div'), i = document.createElement('i'), s = document.createElement('span'), m = document.createElement('em'); i.style.background = art(o.art)[1]; s.textContent = o.name; m.textContent = art(o.art)[0]; d.append(i, s, m); d.ort = o; d.onclick = () => { waehlen(o); drehen(o) }; return d }) : [Object.assign(document.createElement('div'), { textContent: 'Keine Orte in den Spieldaten' })]))
   waehlen(wahl)
 }
+/* legends for the Nyx I looks; colours as on the portal's planet map */
+const LEGENDE = {
+  echt: [['Meer', '#1c4a8c']],
+  biom: [['Meer', '#25508f'], ['Wald', '#2f6e3f'], ['Wiese', '#7aae56'], ['Trockenwiese', '#a8b660'], ['Buschland', '#ae9f5a'], ['Wüste', '#d9bb70'], ['Hochland', '#98795f'], ['Schnee', '#eef2f6'], ['Kahl', '#b6ac98']],
+  hoehe: [['tiefes Meer', '#25559c'], ['Küste', '#8ec3e8'], ['Tiefland', '#4d8a52'], ['2 000 m', '#e2d39a'], ['4 000 m', '#ad7f58'], ['Gipfel', '#ebe8e2']] }
+function legende(l) { const d = document.createElement('div'); d.className = 'legende'; for (const [t, f] of l) { const s = document.createElement('span'), i = document.createElement('i'); i.style.background = f; s.append(i, t); d.append(s) } return d }
 function waehlen(o) {
   if (startWahl && wahl && o && o !== wahl && K.orte.includes(o)) { eigenStart = { ziel: wahl, von: o }; startWahl = false; o = wahl }
   else if (startWahl && o !== wahl) startWahl = false
   wahl = o; for (const d of $('#liste').children) { d.className = d.ort && d.ort === o ? 'an' : ''; if (d.className) d.scrollIntoView({ block: 'nearest' }) }
   const z = (t, s = 'p') => Object.assign(document.createElement(s), { textContent: t })
-  if (!o) $('#info').replaceChildren(z('Ort antippen', 'b'), z('Ein Finger dreht, zwei Finger zoomen.'))
+  if (!o) { $('#info').replaceChildren(z('Ort antippen', 'b'), z('Ein Finger dreht, zwei Finger zoomen.')); if (K.id === 'nyx1' && LEGENDE[nyxAnsicht]) $('#info').append(legende(LEGENDE[nyxAnsicht])) }
   else {
     const h = mod(o.l - sonnenLaenge(K)), tag = Math.abs(h) < 90, min = Math.round((tag ? 90 - h : ((-90 - h) % 360 + 360) % 360) / 360 * K.drehung * 60)
     const km = hierOrt && K === hier && o !== hierOrt ? Math.acos(Math.max(-1, Math.min(1, o.v.reduce((s, x, i) => s + x * hierOrt.v[i], 0)))) * K.radius : 0
