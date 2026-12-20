@@ -33,5 +33,7 @@
     <div id="zoom"><button data-z="1.5">+</button><button data-z="0.6667">−</button><button data-z="0" title="Zu mir" style="font-size:20px">◎</button></div><div id="modus"></div></div>
   <div id="rechts"><div class="reihe" id="system"></div><div id="koerper"></div><div id="suche"><input type="search" placeholder="Ort suchen …" autocomplete="off" spellcheck="false"><button aria-label="Suche leeren">✕</button></div><div id="liste"></div><div id="info"></div><div id="hinweis">Inoffizielles Fanprojekt von Velaris Dominion, nicht mit Cloud Imperium verbunden.</div></div>
 </div>
-<script src="daten.js?v=3"></script><script src="karte.js?v=3"></script>
+<script src="daten.js?v=3"></script><script src="karte.js?v=4"></script>
+<!-- real Nyx I surface from our game data, kept on our own server (not in this repo); if it does not load, the stylised map stays -->
+<script async src="https://test.velaris-dominion.org/static/gameglass/nyx1.js?v=1" onload="window.nyxBereit && nyxBereit()"></script>
 </body></html>

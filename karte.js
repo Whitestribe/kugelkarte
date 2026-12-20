@@ -27,7 +27,7 @@ let K = hier || alle[0], wahl = hierOrt, lon = 0, lat = 12 * RAD, zoom = 1, B = 
 
 /* ── sphere ── */
 const gl = $('#gl').getContext('webgl', { antialias: false, alpha: true, premultipliedAlpha: true }), cv = $('#oben'), c = cv.getContext('2d')
-let prog, U = {}
+let prog, U = {}, nyxDa = false
 if (gl) {
   const s = (a, q) => { const x = gl.createShader(a); gl.shaderSource(x, q); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(x)); return x }
   prog = gl.createProgram(); gl.attachShader(prog, s(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'))
@@ -61,7 +61,9 @@ void main(){
 }`)); gl.linkProgram(prog); gl.useProgram(prog)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(prog, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(prog, 'p'), 2, gl.FLOAT, false, 0, 0)
   for (const x of 'g r lo la so saat pol gas stadt echt f1 f2 f3'.split(' ')) U[x] = gl.getUniformLocation(prog, x)
-  if (typeof NYX1 === 'string') { const b = new Image(); b.onload = () => { gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, b); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); malen() }; b.src = NYX1 }
+  // the real Nyx I map may arrive later (public page loads nyx1.js async from our test site); until then the stylised one is drawn
+  window.nyxBereit = () => { if (typeof NYX1 !== 'string' || nyxDa) return; const b = new Image(); b.onload = () => { gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, b); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); nyxDa = true; malen() }; b.src = NYX1 }
+  nyxBereit()
 }
 const farbe = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
 /* longitude below the sun, same calculation as lib/tageszeit.ts (clock starts 01.01.2020 UTC; assumption, adjustable there) */
@@ -81,7 +83,7 @@ function zeichnen() {
   if (gl) {
     const f = F[K.id] || ['#33405a', '#5f7192', '#9fb0cc', 0]
     gl.viewport(0, 0, $('#gl').width, $('#gl').height); gl.uniform2f(U.g, $('#gl').width, $('#gl').height); gl.uniform1f(U.r, radius() * dpr); gl.uniform1f(U.lo, lon); gl.uniform1f(U.la, lat)
-    gl.uniform1f(U.so, sonnenLaenge(K) * RAD); gl.uniform1f(U.saat, alle.indexOf(K) * 3.71 + 1.3); gl.uniform1f(U.pol, f[3]); gl.uniform1f(U.gas, f[4] || 0); gl.uniform1f(U.stadt, f[5] || 0); gl.uniform1f(U.echt, K.id === 'nyx1' && typeof NYX1 === 'string' ? 1 : 0)
+    gl.uniform1f(U.so, sonnenLaenge(K) * RAD); gl.uniform1f(U.saat, alle.indexOf(K) * 3.71 + 1.3); gl.uniform1f(U.pol, f[3]); gl.uniform1f(U.gas, f[4] || 0); gl.uniform1f(U.stadt, f[5] || 0); gl.uniform1f(U.echt, K.id === 'nyx1' && nyxDa ? 1 : 0)
     for (let i = 0; i < 3; i++) gl.uniform3fv(U['f' + (i + 1)], farbe(f[i])); gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, B, B)
